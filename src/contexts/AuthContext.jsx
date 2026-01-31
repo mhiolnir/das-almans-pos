@@ -1,87 +1,67 @@
-import { createContext, useContext, useEffect, useState } from "react";
-import { auth, db } from "../firebase";
-import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
-import { ROLLER, SUBELER } from "../config";
+import { createContext, useContext, useEffect, useState } from 'react';
+import { auth, db } from '../firebase';
+import { 
+  createUserWithEmailAndPassword, 
+  signInWithEmailAndPassword, 
+  signOut, 
+  onAuthStateChanged 
+} from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
 
 const AuthContext = createContext();
 
-export const useAuth = () => useContext(AuthContext);
+export function useAuth() {
+  return useContext(AuthContext);
+}
 
-// --- 👑 GENEL MERKEZ (HER YERİ GÖRENLER) ---
-const SUPER_PATRONLAR = [
-  "admin@entegreed.com", 
-  "beratkorkmaz@gmail.com", 
-  "muhammedergun@gmail.com"
-];
-
-// --- 🏢 BAHÇELİEVLER SAHİPLERİ (SADECE ORAYI GÖRENLER) ---
-const BAHCELI_PATRONLAR = [
-  "batuhancoban@gmail.com"
-];
-
-export const AuthProvider = ({ children }) => {
+export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
-  const [userRole, setUserRole] = useState(null);
-  const [userSube, setUserSube] = useState(null);
+  const [userRole, setUserRole] = useState(null); // admin, sube, depo vs.
   const [loading, setLoading] = useState(true);
 
+  // 1. KAYIT OLMA (Register)
+  function signup(email, password) {
+    return createUserWithEmailAndPassword(auth, email, password);
+  }
+
+  // 2. GİRİŞ YAPMA (Login) - İŞTE EKSİK OLAN PARÇA BU!
+  function login(email, password) {
+    return signInWithEmailAndPassword(auth, email, password);
+  }
+
+  // 3. ÇIKIŞ YAPMA (Logout)
+  function logout() {
+    return signOut(auth);
+  }
+
+  // Kullanıcı durumunu takip et
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setCurrentUser(user);
       if (user) {
+        // Kullanıcı giriş yaptıysa Rolünü ve Şubesini çekelim
+        const docRef = doc(db, "users", user.uid);
+        const docSnap = await getDoc(docRef);
         
-        // 1. SÜPER PATRON KONTROLÜ (GENEL MERKEZ)
-        if (SUPER_PATRONLAR.includes(user.email)) {
-             console.log("👑 SÜPER PATRON GİRİŞİ: Tüm Şubeler Açık");
-             setUserRole(ROLLER.ADMIN);     
-             setUserSube(SUBELER.MERKEZ);   
-        } 
-        // 2. BAHÇELİEVLER PATRONU KONTROLÜ
-        else if (BAHCELI_PATRONLAR.includes(user.email)) {
-             console.log("🏢 BAHÇELİ MÜDÜRÜ GİRİŞİ");
-             setUserRole(ROLLER.ADMIN);      // Yönetici yetkisi var
-             setUserSube(SUBELER.BAHCELI);   // Ama sadece Bahçeli'yi görür
+        if (docSnap.exists()) {
+          setUserRole(docSnap.data()); // { rol: 'admin', sube: 'demetevler' }
         }
-        // 3. NORMAL PERSONEL KONTROLÜ (VERİTABANI)
-        else {
-             try {
-                const docRef = doc(db, "users", user.uid);
-                const docSnap = await getDoc(docRef);
-                
-                if (docSnap.exists()) {
-                    const data = docSnap.data();
-                    setUserRole(data.role);
-                    setUserSube(data.sube);
-                } else {
-                    console.log("Yetki bulunamadı.");
-                    setUserRole(null);
-                    setUserSube(null);
-                }
-             } catch (error) {
-                console.error("Yetki hatası:", error);
-                setUserRole(null);
-             }
-        }
+      } else {
+        setUserRole(null);
       }
+      
+      setCurrentUser(user);
       setLoading(false);
     });
+
     return unsubscribe;
   }, []);
 
   const value = {
     currentUser,
     userRole,
-    userSube,
-    
-    // Genel Merkez ise veya Süper Patron ise her yeri görür
-    isGenelMerkez: userSube === SUBELER.MERKEZ, 
-    
-    // Rol Kontrolleri
-    isAdmin: userRole === ROLLER.ADMIN,
-    isKasa: userRole === ROLLER.KASA || userRole === ROLLER.ADMIN,
-    isMutfak: userRole === ROLLER.MUTFAK || userRole === ROLLER.ADMIN,
-    isKurye: userRole === ROLLER.KURYE || userRole === ROLLER.ADMIN
+    signup,
+    login, // <--- ARTIK BURADA, KAÇARI YOK!
+    logout
   };
 
   return (
@@ -89,4 +69,4 @@ export const AuthProvider = ({ children }) => {
       {!loading && children}
     </AuthContext.Provider>
   );
-};
+}

@@ -1,219 +1,137 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom'; // 👈 BU EKLENDİ
 import Layout from '../components/Layout';
 import { db } from '../firebase';
-import { collection, query, where, onSnapshot, orderBy, limit, Timestamp } from 'firebase/firestore';
-import { useAuth } from '../contexts/AuthContext';
-import { TEMA, SUBELER } from '../config';
-import { 
-  FaWallet, FaShoppingBasket, FaMotorcycle, FaFire, 
-  FaClock, FaStore, FaChartLine 
-} from 'react-icons/fa';
+import { collection, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
+import { FaWallet, FaShoppingBasket, FaFire, FaMotorcycle } from 'react-icons/fa';
 
 export default function Dashboard() {
-  const { userSube, isGenelMerkez, currentUser } = useAuth();
-  const navigate = useNavigate(); // 👈 YÖNLENDİRME ARACI TANIMLANDI
-  
-  // Şube Filtresi (Sadece Genel Merkez için)
-  const [seciliSube, setSeciliSube] = useState("Hepsi");
-
-  // İstatistikler
+  // İSTATİSTİK VERİLERİ (Sayılar burada tutuluyor)
   const [stats, setStats] = useState({
-    gunlukCiro: 0,
-    toplamSiparis: 0,
-    mutfaktaBekleyen: 0,
+    ciro: 0,
+    toplamAdisyon: 0,
+    mutfakBekleyen: 0,
     yoldakiPaket: 0
   });
 
-  const [sonSiparisler, setSonSiparisler] = useState([]);
-  const [yukleniyor, setYukleniyor] = useState(true);
+  // TEK VE SABİT ŞUBE
+  const SUBE_ADI = "Demetevler"; 
 
-  // --- CANLI VERİ DİNLEME ---
   useEffect(() => {
-    // Bugünün başlangıcı (Saat 00:00)
-    const bugun = new Date();
-    bugun.setHours(0,0,0,0);
-    const firestoreBugun = Timestamp.fromDate(bugun);
+    async function verileriCek() {
+      const bugun = new Date();
+      bugun.setHours(0, 0, 0, 0); // Bu sabah 00:00
 
-    // Sorgu Hazırla: Bugünden sonraki siparişleri getir
-    let q = query(
-        collection(db, "siparisler"), 
-        where("tarih", ">=", firestoreBugun),
-        orderBy("tarih", "desc")
-    );
+      // 1. SİPARİŞLERİ ÇEK (Sadece Demetevler ve Bugüne ait olanlar)
+      const q = query(
+        collection(db, 'orders'),
+        where('sube', '==', SUBE_ADI),
+        where('createdAt', '>=', bugun)
+      );
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      let tumSiparisler = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const querySnapshot = await getDocs(q);
+      const orders = querySnapshot.docs.map(doc => doc.data());
 
-      if (isGenelMerkez) {
-          if (seciliSube !== "Hepsi") {
-              tumSiparisler = tumSiparisler.filter(s => s.sube === seciliSube);
-          }
-      } else {
-          tumSiparisler = tumSiparisler.filter(s => s.sube === userSube);
-      }
+      // 2. MATEMATİKSEL HESAPLAMALAR 🧮
+      let gunlukCiro = 0;
+      let mutfakSayisi = 0;
+      let yoldaSayisi = 0;
 
-      const ciro = tumSiparisler.reduce((acc, curr) => acc + Number(curr.tutar), 0);
-      const mutfak = tumSiparisler.filter(s => s.durum === 'hazirlaniyor').length;
-      const yolda = tumSiparisler.filter(s => s.durum === 'yolda').length;
-
-      setStats({
-        gunlukCiro: ciro,
-        toplamSiparis: tumSiparisler.length,
-        mutfaktaBekleyen: mutfak,
-        yoldakiPaket: yolda
+      orders.forEach(order => {
+        // Ciro Hesabı (İptal edilmemişler)
+        if (order.status !== 'İptal') {
+          gunlukCiro += Number(order.total || 0);
+        }
+        // Mutfak Sayısı
+        if (order.status === 'Hazırlanıyor') {
+            mutfakSayisi++;
+        }
+        // Yoldaki Kurye
+        if (order.status === 'Yolda') {
+            yoldaSayisi++;
+        }
       });
 
-      setSonSiparisler(tumSiparisler.slice(0, 6));
-      setYukleniyor(false);
-    });
+      setStats({
+        ciro: gunlukCiro,
+        toplamAdisyon: orders.length,
+        mutfakBekleyen: mutfakSayisi,
+        yoldakiPaket: yoldaSayisi
+      });
+    }
 
-    return () => unsubscribe();
-  }, [seciliSube, isGenelMerkez, userSube]);
+    verileriCek();
+    // Her 1 dakikada bir veriyi tazele
+    const interval = setInterval(verileriCek, 60000);
+    return () => clearInterval(interval);
+  }, []);
 
   return (
     <Layout>
-      {/* ÜST BAŞLIK ALANI */}
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'30px' }}>
-          <div>
-              <h2 style={{ fontSize:'28px', fontWeight:'900', color: TEMA.textMain, margin:0 }}>
-                  Hoşgeldin, {isGenelMerkez ? 'Patron' : userSube} 👋
-              </h2>
-              <p style={{ color: TEMA.textSoft, marginTop:'5px' }}>İşte dükkanın bugünkü durumu.</p>
-          </div>
-
-          {isGenelMerkez && (
-             <div style={{ backgroundColor:'white', padding:'10px', borderRadius:'10px', boxShadow: TEMA.shadow, display:'flex', alignItems:'center', gap:'10px' }}>
-                 <FaStore color={TEMA.primary} />
-                 <select 
-                    value={seciliSube} 
-                    onChange={(e) => setSeciliSube(e.target.value)}
-                    style={{ border:'none', fontWeight:'bold', outline:'none', fontSize:'14px', color: TEMA.textMain }}
-                 >
-                     <option value="Hepsi">Tüm Şubeler</option>
-                     <option value={SUBELER.DEMET}>{SUBELER.DEMET}</option>
-                     <option value={SUBELER.BAHCELI}>{SUBELER.BAHCELI}</option>
-                 </select>
-             </div>
-          )}
+      {/* ÜST BAŞLIK - ARTIK DROPDOWN YOK, SABİT YAZI VAR */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '30px' }}>
+        <div>
+            <h1 style={{ fontSize: '28px', fontWeight: 'bold', margin: 0 }}>Hoşgeldin, Patron 👋</h1>
+            <p style={{ color: '#666', marginTop: '5px' }}>İşte dükkanın bugünkü durumu.</p>
+        </div>
+        
+        {/* SABİT ŞUBE ETİKETİ */}
+        <div style={{ 
+            backgroundColor: 'white', padding: '10px 20px', borderRadius: '10px', 
+            boxShadow: '0 2px 5px rgba(0,0,0,0.05)', fontWeight: 'bold', color: '#10b981',
+            border: '1px solid #e5e7eb'
+        }}>
+            📍 {SUBE_ADI} Şubesi
+        </div>
       </div>
 
-      {/* --- İSTATİSTİK KARTLARI --- */}
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(240px, 1fr))', gap:'20px', marginBottom:'30px' }}>
-          
-          <StatKart 
-              baslik="GÜNLÜK CİRO" 
-              deger={`${stats.gunlukCiro.toLocaleString('tr-TR')} ₺`} 
-              ikon={<FaWallet />} 
-              renk={TEMA.success} 
-          />
+      {/* KARTLAR (Matematik burada işliyor) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px' }}>
+        
+        {/* CİRO KARTI */}
+        <div style={{ backgroundColor: 'white', padding: '25px', borderRadius: '15px', borderLeft: '5px solid #10b981', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
+                <div>
+                    <div style={{ color: '#666', fontSize: '12px', fontWeight: 'bold', letterSpacing: '1px' }}>GÜNLÜK CİRO</div>
+                    <div style={{ fontSize: '32px', fontWeight: '900', marginTop: '5px', color: '#333' }}>{stats.ciro} ₺</div>
+                </div>
+                <FaWallet size={24} color="#10b981" />
+            </div>
+        </div>
 
-          <StatKart 
-              baslik="TOPLAM ADİSYON" 
-              deger={stats.toplamSiparis} 
-              ikon={<FaShoppingBasket />} 
-              renk={TEMA.primary} 
-          />
+        {/* TOPLAM ADİSYON */}
+        <div style={{ backgroundColor: 'white', padding: '25px', borderRadius: '15px', borderLeft: '5px solid #3b82f6', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
+                <div>
+                    <div style={{ color: '#666', fontSize: '12px', fontWeight: 'bold', letterSpacing: '1px' }}>TOPLAM ADİSYON</div>
+                    <div style={{ fontSize: '32px', fontWeight: '900', marginTop: '5px', color: '#333' }}>{stats.toplamAdisyon}</div>
+                </div>
+                <FaShoppingBasket size={24} color="#3b82f6" />
+            </div>
+        </div>
 
-          <StatKart 
-              baslik="MUTFAKTA BEKLEYEN" 
-              deger={stats.mutfaktaBekleyen} 
-              ikon={<FaFire />} 
-              renk={TEMA.danger} 
-              animasyon={stats.mutfaktaBekleyen > 0} 
-          />
+        {/* MUTFAK */}
+        <div style={{ backgroundColor: 'white', padding: '25px', borderRadius: '15px', borderLeft: '5px solid #ef4444', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
+                <div>
+                    <div style={{ color: '#666', fontSize: '12px', fontWeight: 'bold', letterSpacing: '1px' }}>MUTFAKTA BEKLEYEN</div>
+                    <div style={{ fontSize: '32px', fontWeight: '900', marginTop: '5px', color: '#333' }}>{stats.mutfakBekleyen}</div>
+                </div>
+                <FaFire size={24} color="#ef4444" />
+            </div>
+        </div>
 
-          <StatKart 
-              baslik="YOLDAKİ PAKET" 
-              deger={stats.yoldakiPaket} 
-              ikon={<FaMotorcycle />} 
-              renk="#f59e0b" 
-          />
-      </div>
+        {/* YOLDA */}
+        <div style={{ backgroundColor: 'white', padding: '25px', borderRadius: '15px', borderLeft: '5px solid #f59e0b', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
+                <div>
+                    <div style={{ color: '#666', fontSize: '12px', fontWeight: 'bold', letterSpacing: '1px' }}>YOLDAKİ PAKET</div>
+                    <div style={{ fontSize: '32px', fontWeight: '900', marginTop: '5px', color: '#333' }}>{stats.yoldakiPaket}</div>
+                </div>
+                <FaMotorcycle size={24} color="#f59e0b" />
+            </div>
+        </div>
 
-      {/* --- ALT BÖLÜM --- */}
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(400px, 1fr))', gap:'20px' }}>
-          
-          {/* SON SİPARİŞLER */}
-          <div style={{ backgroundColor:'white', padding:'25px', borderRadius: TEMA.radius, boxShadow: TEMA.shadow, border:`1px solid ${TEMA.bgHover}` }}>
-              <h3 style={{ marginTop:0, display:'flex', alignItems:'center', gap:'10px' }}>
-                  <FaClock color={TEMA.textSoft} /> Son Hareketler (Canlı)
-              </h3>
-              
-              <div style={{ display:'flex', flexDirection:'column', gap:'10px' }}>
-                  {sonSiparisler.length === 0 ? (
-                      <div style={{ color: TEMA.textSoft, padding:'20px', textAlign:'center' }}>Bugün henüz siftah yapılmadı. 😴</div>
-                  ) : (
-                      sonSiparisler.map((s) => (
-                          <div key={s.id} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'15px', backgroundColor: TEMA.bgMain, borderRadius:'10px' }}>
-                              <div style={{display:'flex', alignItems:'center', gap:'15px'}}>
-                                  <div style={{ width:'40px', height:'40px', borderRadius:'50%', backgroundColor:'white', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'18px' }}>
-                                      {s.platform === 'Paket' ? '🛵' : '🍽️'}
-                                  </div>
-                                  <div>
-                                      <div style={{ fontWeight:'bold', fontSize:'14px' }}>
-                                          {s.sube} - {s.masa}
-                                      </div>
-                                      <div style={{ fontSize:'12px', color: TEMA.textSoft }}>
-                                          {s.urunler.join(', ')}
-                                      </div>
-                                  </div>
-                              </div>
-                              <div style={{ textAlign:'right' }}>
-                                  <div style={{ fontWeight:'900', color: TEMA.primary }}>{s.tutar} ₺</div>
-                                  <div style={{ fontSize:'10px', color: TEMA.textSoft, textTransform:'uppercase' }}>{s.odemeTuru || 'NAKİT'}</div>
-                              </div>
-                          </div>
-                      ))
-                  )}
-              </div>
-          </div>
-
-          {/* DUYURU / NOT ALANI */}
-          <div style={{ backgroundColor: TEMA.primary, padding:'25px', borderRadius: TEMA.radius, boxShadow: TEMA.shadow, color:'white', display:'flex', flexDirection:'column', justifyContent:'center', position:'relative', overflow:'hidden' }}>
-              <FaChartLine style={{ position:'absolute', right:'-20px', bottom:'-20px', fontSize:'150px', opacity:0.2 }} />
-              <h2 style={{ margin:0, fontSize:'32px' }}>Hedef: %100 🚀</h2>
-              <p style={{ opacity:0.9, fontSize:'18px', marginTop:'10px' }}>
-                  Tüm şubeler tam gaz çalışıyor! Raporlar sekmesinden detaylı analiz yapabilirsin.
-              </p>
-              
-              {/* --- GÜNCELLENEN BUTON --- */}
-              <button 
-                  onClick={() => navigate('/reports')} 
-                  style={{ marginTop:'20px', padding:'12px 20px', backgroundColor:'white', color: TEMA.primary, border:'none', borderRadius:'8px', fontWeight:'bold', cursor:'pointer', width:'fit-content', zIndex:1 }}
-              >
-                  Raporlara Git
-              </button>
-
-          </div>
       </div>
     </Layout>
   );
-}
-
-// --- YARDIMCI KART ---
-const StatKart = ({ baslik, deger, ikon, renk, animasyon }) => {
-    return (
-        <div style={{ 
-            backgroundColor:'white', padding:'25px', borderRadius: TEMA.radius, 
-            boxShadow: TEMA.shadow, borderLeft: `5px solid ${renk}`,
-            display:'flex', alignItems:'center', justifyContent:'space-between',
-            animation: animasyon ? 'pulse 2s infinite' : 'none'
-        }}>
-            <div>
-                <div style={{ color: TEMA.textSoft, fontSize:'12px', fontWeight:'bold', textTransform:'uppercase', letterSpacing:'1px' }}>{baslik}</div>
-                <div style={{ fontSize:'32px', fontWeight:'900', color: TEMA.textMain, marginTop:'5px' }}>{deger}</div>
-            </div>
-            <div style={{ fontSize:'30px', color: renk, opacity:0.8 }}>
-                {ikon}
-            </div>
-            <style>{`
-                @keyframes pulse {
-                    0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4); }
-                    70% { box-shadow: 0 0 0 10px rgba(220, 38, 38, 0); }
-                    100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
-                }
-            `}</style>
-        </div>
-    )
 }

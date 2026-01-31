@@ -1,63 +1,68 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { auth } from '../firebase';
-import { signInWithEmailAndPassword } from 'firebase/auth';
-import { TEMA, MAGAZA } from '../config';
-import { FaUser, FaLock, FaArrowRight, FaFingerprint } from 'react-icons/fa';
+import { useAuth } from '../contexts/AuthContext';
+import { TEMA } from '../config';
 
 export default function Login() {
-  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [hata, setHata] = useState('');
-  const [yukleniyor, setYukleniyor] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  
+  const { login } = useAuth();
+  
+  // 🔥 SENİN YETKİLİ MAİL ADRESİN
+  const YETKILI_MAIL = "dasdemet@entegreed.com";
 
-  const handleLogin = async (e) => {
+  async function handleSubmit(e) {
     e.preventDefault();
-    setYukleniyor(true);
+    
+    // 1. Mail Güvenlik Kontrolü
+    if (email !== YETKILI_MAIL) {
+        setError("HATA: Bu panele sadece Demetevler Şube yetkilisi girebilir!");
+        return;
+    }
+
     try {
-      await signInWithEmailAndPassword(auth, email, password);
-      navigate('/dashboard');
-    } catch (error) {
-      setHata('Giriş başarısız. Bilgileri kontrol et.');
-    } finally { setYukleniyor(false); }
-  };
+      setError('');
+      setLoading(true);
+      
+      // 2. Firebase Girişi Yap
+      await login(email, password);
+      
+      // 3. 🔥 BALYOZ YÖNTEMİ (Hard Reload) 🔥
+      // navigate('/') kullanmıyoruz çünkü state yetişemiyor.
+      // Tarayıcıyı zorla ana sayfaya yönlendiriyoruz.
+      window.location.href = "/";
+      
+    } catch (err) {
+      console.error("Giriş Hatası:", err);
+      setError('Giriş Başarısız: ' + err.message);
+      setLoading(false); // Hata olursa butonu tekrar aktif et
+    }
+  }
 
   return (
-    <div style={{ height: '100vh', width: '100vw', backgroundColor: TEMA.bgMain, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: "'Inter', sans-serif" }}>
-      
-      <div style={{ width: '400px', padding: '40px', backgroundColor: 'white', borderRadius: '24px', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.1)', border: `1px solid ${TEMA.bgHover}` }}>
+    <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: TEMA.bgMain }}>
+      <div style={{ width: '100%', maxWidth: '400px', padding: '40px', backgroundColor: 'white', borderRadius: '15px', boxShadow: TEMA.shadow }}>
+        <h2 style={{ textAlign: 'center', color: TEMA.primary, fontWeight: '900', fontSize: '24px' }}>DAS ALMAN'S</h2>
+        <p style={{ textAlign: 'center', color: '#666', marginBottom: '30px' }}>Demetevler Şube Girişi</p>
         
-        <div style={{ textAlign: 'center', marginBottom: '35px' }}>
-          <div style={{ width: '60px', height: '60px', margin: '0 auto 20px', backgroundColor: `${TEMA.primary}20`, borderRadius: '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: TEMA.primary, fontSize: '28px' }}>
-            <FaFingerprint />
+        {error && <div style={{ backgroundColor: '#fee2e2', color: '#dc2626', padding: '15px', borderRadius: '5px', marginBottom: '20px', fontSize:'13px', fontWeight:'bold' }}>{error}</div>}
+        
+        <form onSubmit={handleSubmit}>
+          <div style={{ marginBottom: '15px' }}>
+            <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Yetkili Email</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required 
+              style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', boxSizing:'border-box' }} />
           </div>
-          <h2 style={{ color: TEMA.textMain, margin: '0 0 5px 0', fontSize: '24px', fontWeight: '800' }}>{MAGAZA.adi}</h2>
-          <p style={{ color: TEMA.textSoft, fontSize: '14px', margin: 0 }}>Yönetim Paneline Giriş</p>
-        </div>
-
-        <form onSubmit={handleLogin}>
-          <div style={{ marginBottom: '20px' }}>
-            <label style={{ display: 'block', color: TEMA.textSoft, fontSize: '12px', marginBottom: '8px', fontWeight: 'bold' }}>E-POSTA</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-              style={{ width: '100%', padding: '14px', backgroundColor: 'white', border: `1px solid ${TEMA.bgHover}`, borderRadius: '12px', color: TEMA.textMain, outline: 'none' }}
-              placeholder="admin@entegreed.com"
-            />
+          <div style={{ marginBottom: '25px' }}>
+            <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Şifre</label>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required 
+              style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', boxSizing:'border-box' }} />
           </div>
-
-          <div style={{ marginBottom: '30px' }}>
-            <label style={{ display: 'block', color: TEMA.textSoft, fontSize: '12px', marginBottom: '8px', fontWeight: 'bold' }}>ŞİFRE</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-              style={{ width: '100%', padding: '14px', backgroundColor: 'white', border: `1px solid ${TEMA.bgHover}`, borderRadius: '12px', color: TEMA.textMain, outline: 'none' }}
-              placeholder="••••••••"
-            />
-          </div>
-
-          {hata && <div style={{ color: TEMA.danger, textAlign:'center', marginBottom:'15px', fontSize:'14px' }}>{hata}</div>}
-
-          <button type="submit" disabled={yukleniyor}
-            style={{ width: '100%', padding: '16px', backgroundColor: TEMA.primary, color: 'white', border: 'none', borderRadius: '12px', fontSize: '16px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
-            {yukleniyor ? 'Giriş...' : <>Giriş Yap <FaArrowRight /></>}
+          <button disabled={loading} type="submit" 
+            style={{ width: '100%', padding: '15px', backgroundColor: TEMA.primary, color: 'white', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer' }}>
+            {loading ? 'Giriş Yapılıyor...' : 'Panele Gir'}
           </button>
         </form>
       </div>
